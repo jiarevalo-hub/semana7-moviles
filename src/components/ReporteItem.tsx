@@ -5,27 +5,35 @@ import { CATEGORIAS, type Reporte } from '@/db/reportes';
 
 type Props = {
   reporte: Reporte;
+  onPress?: (id: number) => void;
   onCambiarEstado: (id: number, resuelto: boolean) => void;
   onEliminar: (id: number) => void;
 };
 
-export function ReporteItem({ reporte, onCambiarEstado, onEliminar }: Props) {
+export function ReporteItem({ reporte, onPress, onCambiarEstado, onEliminar }: Props) {
   const categoria = CATEGORIAS.find((c) => c.valor === reporte.categoria);
 
   return (
     <View style={[styles.tarjeta, reporte.resuelto && styles.tarjetaResuelta]}>
-      <View style={styles.iconoContenedor}>
-        <Text style={styles.icono}>{categoria?.icono ?? '📌'}</Text>
-      </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Ver detalle de ${reporte.titulo}`}
+        onPress={() => onPress?.(reporte.id)}
+        style={({ pressed }) => [styles.areaDetalle, pressed && styles.botonPresionado]}
+      >
+        <View style={styles.iconoContenedor}>
+          <Text style={styles.icono}>{categoria?.icono ?? '📌'}</Text>
+        </View>
 
-      <View style={styles.contenido}>
-        <Text style={[styles.titulo, reporte.resuelto && styles.tituloResuelto]}>
-          {reporte.titulo}
-        </Text>
-        <Text style={styles.meta}>
-          {categoria?.etiqueta ?? reporte.categoria} · {reporte.barrio}
-        </Text>
-      </View>
+        <View style={styles.contenido}>
+          <Text style={[styles.titulo, reporte.resuelto && styles.tituloResuelto]}>
+            {reporte.titulo}
+          </Text>
+          <Text style={styles.meta}>
+            {categoria?.etiqueta ?? reporte.categoria} · {reporte.barrio}
+          </Text>
+        </View>
+      </Pressable>
 
       <View style={styles.acciones}>
         <Pressable
@@ -80,6 +88,12 @@ const styles = StyleSheet.create({
   },
   tarjetaResuelta: {
     opacity: 0.72,
+  },
+  areaDetalle: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
   },
   iconoContenedor: {
     width: 42,

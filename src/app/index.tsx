@@ -1,4 +1,4 @@
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useRef, useState } from 'react';
 import {
@@ -227,6 +227,9 @@ export default function ReportesScreen() {
         renderItem={({ item }) => (
           <ReporteItem
             reporte={item}
+            onPress={(id) =>
+              router.push({ pathname: '/reporte/[id]', params: { id: String(id) } })
+            }
             onCambiarEstado={manejarCambiarEstado}
             onEliminar={manejarEliminar}
           />

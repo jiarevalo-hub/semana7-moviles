@@ -42,6 +42,18 @@ export async function listarReportes(db: SQLiteDatabase): Promise<Reporte[]> {
     return filas.map(aReporte);
 }
 
+// READ ONE (consulta parametrizada con getFirstAsync)
+export async function obtenerReportePorId(
+    db: SQLiteDatabase,
+    id: number
+): Promise<Reporte | null> {
+    const fila = await db.getFirstAsync<FilaReporte>(
+        'SELECT * FROM reportes WHERE id = ?',
+        id
+    );
+    return fila ? aReporte(fila) : null;
+}
+
 // CREATE  (¡siempre con parámetros ?, nunca concatenando texto!)
 export async function crearReporte(db: SQLiteDatabase, datos: NuevoReporte): Promise<number> {
     const error = validarReporte(datos);
