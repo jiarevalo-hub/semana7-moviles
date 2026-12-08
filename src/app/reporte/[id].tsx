@@ -3,8 +3,6 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,6 +11,7 @@ import {
 } from 'react-native';
 
 import { Colores } from '@/constants/colores';
+import { useSesion } from '@/context/SesionContext';
 import {
   CATEGORIAS,
   cambiarEstado,
@@ -20,6 +19,7 @@ import {
   obtenerReportePorId,
   type Reporte,
 } from '@/db/reportes';
+import { confirmar } from '@/utils/confirmar';
 
 function formatearFecha(iso: string): string {
   const fecha = new Date(iso);
@@ -32,8 +32,10 @@ function formatearFecha(iso: string): string {
 
 export default function DetalleReporteScreen() {
   const db = useSQLiteContext();
-  const { id } = useLocalSearchParams<{ id?: string | string[] }>();
+  const { usuario } = useSesion();
+  const usuarioId = usuario?.id ?? null;
 
+  const { id } = useLocalSearchParams<{ id?: string | string[] }>();
   const idTexto = Array.isArray(id) ? id[0] : id;
   const idNumerico = Number(idTexto);
   const idValido = Number.isInteger(idNumerico) && idNumerico > 0;
@@ -43,7 +45,7 @@ export default function DetalleReporteScreen() {
   const [procesando, setProcesando] = useState(false);
 
   const cargarReporte = useCallback(async () => {
-    if (!idValido) {
+    if (!idValido || usuarioId === null) {
       setReporte(null);
       setCargando(false);
       return;
@@ -51,19 +53,19 @@ export default function DetalleReporteScreen() {
 
     setCargando(true);
     try {
-      const encontrado = await obtenerReportePorId(db, idNumerico);
+      const encontrado = await obtenerReportePorId(db, idNumerico, usuarioId);
       setReporte(encontrado);
     } finally {
       setCargando(false);
     }
-  }, [db, idNumerico, idValido]);
+  }, [db, idNumerico, idValido, usuarioId]);
 
   useFocusEffect(
     useCallback(() => {
       let activo = true;
 
       async function cargarAlEnfocar() {
-        if (!idValido) {
+        if (!idValido || usuarioId === null) {
           if (activo) {
             setReporte(null);
             setCargando(false);
@@ -73,14 +75,10 @@ export default function DetalleReporteScreen() {
 
         setCargando(true);
         try {
-          const encontrado = await obtenerReportePorId(db, idNumerico);
-          if (activo) {
-            setReporte(encontrado);
-          }
+          const encontrado = await obtenerReportePorId(db, idNumerico, usuarioId);
+          if (activo) setReporte(encontrado);
         } finally {
-          if (activo) {
-            setCargando(false);
-          }
+          if (activo) setCargando(false);
         }
       }
 
@@ -88,7 +86,7 @@ export default function DetalleReporteScreen() {
       return () => {
         activo = false;
       };
-    }, [db, idNumerico, idValido])
+    }, [db, idNumerico, idValido, usuarioId])
   );
 
   const volverAReportes = () => {
@@ -100,45 +98,30 @@ export default function DetalleReporteScreen() {
   };
 
   const manejarCambiarEstado = async () => {
-    if (!reporte || procesando) return;
+    if (!reporte || usuarioId === null || procesando) return;
     setProcesando(true);
     try {
-      await cambiarEstado(db, reporte.id, !reporte.resuelto);
+      await cambiarEstado(db, reporte.id, !reporte.resuelto, usuarioId);
       await cargarReporte();
     } finally {
       setProcesando(false);
     }
   };
 
-  const ejecutarEliminacion = async () => {
-    if (!reporte || procesando) return;
-    setProcesando(true);
-    try {
-      await eliminarReporte(db, reporte.id);
-      router.replace('/');
-    } finally {
-      setProcesando(false);
-    }
-  };
-
   const manejarEliminar = () => {
-    if (!reporte) return;
+    if (!reporte || usuarioId === null || procesando) return;
 
-    if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined' && window.confirm('¿Eliminar este reporte?')) {
-        void ejecutarEliminacion();
-      }
-      return;
-    }
-
-    Alert.alert('Eliminar reporte', '¿Seguro que deseas eliminar este reporte?', [
-      { text: 'Cancelar', style: 'cancel' },
-      {
-        text: 'Eliminar',
-        style: 'destructive',
-        onPress: () => void ejecutarEliminacion(),
+    confirmar(
+      'Eliminar reporte',
+      '¿Seguro que deseas eliminar este reporte?',
+      () => {
+        setProcesando(true);
+        void eliminarReporte(db, reporte.id, usuarioId)
+          .then(() => router.replace('/'))
+          .finally(() => setProcesando(false));
       },
-    ]);
+      'Eliminar'
+    );
   };
 
   if (cargando) {
@@ -155,7 +138,7 @@ export default function DetalleReporteScreen() {
         <View style={styles.tarjetaVacia}>
           <Text style={styles.tituloNoEncontrado}>Reporte no encontrado</Text>
           <Text style={styles.textoSuave}>
-            Es posible que este reporte haya sido eliminado o que el identificador no exista.
+            Es posible que este reporte haya sido eliminado o no pertenezca a tu cuenta.
           </Text>
           <Pressable onPress={volverAReportes} style={styles.botonPrimario}>
             <Text style={styles.botonPrimarioTexto}>Volver a reportes</Text>

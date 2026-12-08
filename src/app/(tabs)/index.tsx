@@ -2,7 +2,6 @@ import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useRef, useState } from 'react';
 import {
-  Alert,
   FlatList,
   KeyboardAvoidingView,
   Platform,
@@ -15,6 +14,7 @@ import {
 
 import { ReporteItem } from '@/components/ReporteItem';
 import { Colores } from '@/constants/colores';
+import { useSesion } from '@/context/SesionContext';
 import {
   CATEGORIAS,
   cambiarEstado,
@@ -27,9 +27,12 @@ import {
   type Reporte,
 } from '@/db/reportes';
 import { obtenerPerfil } from '@/storage/perfil';
+import { confirmar } from '@/utils/confirmar';
 
 export default function ReportesScreen() {
   const db = useSQLiteContext();
+  const { usuario } = useSesion();
+  const usuarioId = usuario?.id ?? null;
 
   const [reportes, setReportes] = useState<Reporte[]>([]);
   const [pendientes, setPendientes] = useState(0);
@@ -38,34 +41,34 @@ export default function ReportesScreen() {
   const [categoria, setCategoria] = useState<Categoria | null>(null);
   const [barrio, setBarrio] = useState('');
   const [barrioPerfil, setBarrioPerfil] = useState('');
-  const [nombrePerfil, setNombrePerfil] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const ultimoBarrioPerfilRef = useRef('');
 
   const recargarReportes = useCallback(async () => {
+    if (usuarioId === null) return;
     const [lista, totalPendientes] = await Promise.all([
-      listarReportes(db),
-      contarPendientes(db),
+      listarReportes(db, usuarioId),
+      contarPendientes(db, usuarioId),
     ]);
     setReportes(lista);
     setPendientes(totalPendientes);
-  }, [db]);
+  }, [db, usuarioId]);
 
   useFocusEffect(
     useCallback(() => {
+      if (usuarioId === null) return;
       let activo = true;
 
-      async function cargarAlEnfocar() {
+      async function cargarAlEnfocar(idActual: number) {
         const [lista, totalPendientes, perfil] = await Promise.all([
-          listarReportes(db),
-          contarPendientes(db),
-          obtenerPerfil(),
+          listarReportes(db, idActual),
+          contarPendientes(db, idActual),
+          obtenerPerfil(idActual),
         ]);
         if (!activo) return;
         setReportes(lista);
         setPendientes(totalPendientes);
-        setNombrePerfil(perfil.nombre);
         setBarrioPerfil(perfil.barrio);
         setBarrio((actual) => {
           const anteriorPerfil = ultimoBarrioPerfilRef.current;
@@ -77,12 +80,14 @@ export default function ReportesScreen() {
         ultimoBarrioPerfilRef.current = perfil.barrio;
       }
 
-      cargarAlEnfocar();
+      cargarAlEnfocar(usuarioId);
       return () => {
         activo = false;
       };
-    }, [db])
+    }, [db, usuarioId])
   );
+
+  if (!usuario || usuarioId === null) return null;
 
   const manejarCrear = async () => {
     const datos = {
@@ -99,7 +104,7 @@ export default function ReportesScreen() {
     setEnviando(true);
     setError(null);
     try {
-      await crearReporte(db, datos);
+      await crearReporte(db, usuarioId, datos);
       setTitulo('');
       setCategoria(null);
       setBarrio(barrioPerfil);
@@ -112,38 +117,24 @@ export default function ReportesScreen() {
   };
 
   const manejarCambiarEstado = async (id: number, resuelto: boolean) => {
-    await cambiarEstado(db, id, resuelto);
-    await recargarReportes();
-  };
-
-  const ejecutarEliminacion = async (id: number) => {
-    await eliminarReporte(db, id);
+    await cambiarEstado(db, id, resuelto, usuarioId);
     await recargarReportes();
   };
 
   const manejarEliminar = (id: number) => {
-    if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined' && window.confirm('¿Eliminar este reporte?')) {
-        void ejecutarEliminacion(id);
-      }
-      return;
-    }
-
-    Alert.alert('Eliminar reporte', '¿Seguro que deseas eliminar este reporte?', [
-      { text: 'Cancelar', style: 'cancel' },
-      {
-        text: 'Eliminar',
-        style: 'destructive',
-        onPress: () => void ejecutarEliminacion(id),
+    confirmar(
+      'Eliminar reporte',
+      '¿Seguro que deseas eliminar este reporte?',
+      () => {
+        void eliminarReporte(db, id, usuarioId).then(recargarReportes);
       },
-    ]);
+      'Eliminar'
+    );
   };
 
   const encabezadoFormulario = (
     <View style={styles.encabezado}>
-      {nombrePerfil !== '' && (
-        <Text style={styles.saludo}>¡Hola, {nombrePerfil}!</Text>
-      )}
+      <Text style={styles.saludo}>¡Hola, {usuario.nombre}!</Text>
 
       <View style={styles.formulario}>
         <Text style={styles.seccionTitulo}>Nuevo reporte</Text>
@@ -238,7 +229,7 @@ export default function ReportesScreen() {
         ListEmptyComponent={
           <View style={styles.vacio}>
             <Text style={styles.vacioTexto}>
-              Aún no hay reportes registrados. Crea el primero arriba.
+              Aún no tienes reportes registrados. Crea el primero arriba.
             </Text>
           </View>
         }

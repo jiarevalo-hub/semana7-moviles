@@ -1,38 +1,28 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-// AsyncStorage guarda pares clave → texto. Usamos un prefijo para ordenar las claves.
-const CLAVE_PERFIL = '@ecoreporte/perfil';
+// Desde la semana 8 cada usuario tiene sus propias preferencias.
+// El nombre y el correo ahora vienen de la cuenta (tabla usuarios).
+const clavePerfil = (usuarioId: number) => `@ecoreporte/perfil/${usuarioId}`;
 
-export type Perfil = {
-    nombre: string;
-    barrio: string;
-    correo: string;
-};
+export type Perfil = { barrio: string };
 
-export const PERFIL_VACIO: Perfil = { nombre: '', barrio: '', correo: '' };
+export const PERFIL_VACIO: Perfil = { barrio: '' };
 
 export function validarPerfil(p: Perfil): string | null {
-    if (p.nombre.trim().length < 3) return 'El nombre debe tener al menos 3 caracteres.';
-    if (p.correo.trim() !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p.correo.trim()))
-        return 'El correo no tiene un formato válido.';
+    if (p.barrio.trim().length < 3) return 'El barrio debe tener al menos 3 caracteres.';
     return null;
 }
 
-export async function guardarPerfil(perfil: Perfil): Promise<void> {
-    // Solo se puede guardar texto: convertimos el objeto a JSON
-    await AsyncStorage.setItem(CLAVE_PERFIL, JSON.stringify(perfil));
+export async function guardarPerfil(usuarioId: number, perfil: Perfil): Promise<void> {
+    await AsyncStorage.setItem(clavePerfil(usuarioId), JSON.stringify(perfil));
 }
 
-export async function obtenerPerfil(): Promise<Perfil> {
-    const texto = await AsyncStorage.getItem(CLAVE_PERFIL);
-    if (texto === null) return PERFIL_VACIO; // primera vez: no hay nada guardado
+export async function obtenerPerfil(usuarioId: number): Promise<Perfil> {
+    const texto = await AsyncStorage.getItem(clavePerfil(usuarioId));
+    if (texto === null) return PERFIL_VACIO;
     try {
         return { ...PERFIL_VACIO, ...JSON.parse(texto) };
     } catch {
-        return PERFIL_VACIO; // dato corrupto: no rompemos la app
+        return PERFIL_VACIO;
     }
-}
-
-export async function borrarPerfil(): Promise<void> {
-    await AsyncStorage.removeItem(CLAVE_PERFIL);
 }
