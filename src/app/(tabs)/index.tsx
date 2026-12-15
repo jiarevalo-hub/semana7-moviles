@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 
+import { FotoYUbicacion } from '@/components/FotosYUbicacion';
 import { ReporteItem } from '@/components/ReporteItem';
 import { Colores } from '@/constants/colores';
 import { useSesion } from '@/context/SesionContext';
@@ -26,6 +27,9 @@ import {
   type Categoria,
   type Reporte,
 } from '@/db/reportes';
+import { borrarFoto, guardarFotoPermanente } from '@/nativo/camara';
+import { notificarReporteGuardado } from '@/nativo/notoficaciones';
+import type { Ubicacion } from '@/nativo/ubicacion';
 import { obtenerPerfil } from '@/storage/perfil';
 import { confirmar } from '@/utils/confirmar';
 
@@ -41,18 +45,21 @@ export default function ReportesScreen() {
   const [categoria, setCategoria] = useState<Categoria | null>(null);
   const [barrio, setBarrio] = useState('');
   const [barrioPerfil, setBarrioPerfil] = useState('');
+  const [fotoUri, setFotoUri] = useState<string | null>(null);
+  const [ubicacion, setUbicacion] = useState<Ubicacion | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const ultimoBarrioPerfilRef = useRef('');
 
   const recargarReportes = useCallback(async () => {
-    if (usuarioId === null) return;
+    if (usuarioId === null) return 0;
     const [lista, totalPendientes] = await Promise.all([
       listarReportes(db, usuarioId),
       contarPendientes(db, usuarioId),
     ]);
     setReportes(lista);
     setPendientes(totalPendientes);
+    return totalPendientes;
   }, [db, usuarioId]);
 
   useFocusEffect(
@@ -89,13 +96,24 @@ export default function ReportesScreen() {
 
   if (!usuario || usuarioId === null) return null;
 
+  const manejarUbicacion = (u: Ubicacion | null) => {
+    setUbicacion(u);
+    if (error) setError(null);
+    if (u?.barrio && barrio.trim() === '') {
+      setBarrio(u.barrio);
+    }
+  };
+
   const manejarCrear = async () => {
-    const datos = {
+    const datosBase = {
       titulo,
       categoria: (categoria ?? '') as Categoria,
       barrio,
+      foto_uri: fotoUri,
+      latitud: ubicacion?.latitud ?? null,
+      longitud: ubicacion?.longitud ?? null,
     };
-    const errorValidacion = validarReporte(datos);
+    const errorValidacion = validarReporte(datosBase);
     if (errorValidacion) {
       setError(errorValidacion);
       return;
@@ -104,11 +122,19 @@ export default function ReportesScreen() {
     setEnviando(true);
     setError(null);
     try {
-      await crearReporte(db, usuarioId, datos);
+      const fotoPermanente = fotoUri ? guardarFotoPermanente(fotoUri) : null;
+      await crearReporte(db, usuarioId, {
+        ...datosBase,
+        foto_uri: fotoPermanente,
+      });
+      const tituloGuardado = titulo.trim();
       setTitulo('');
       setCategoria(null);
       setBarrio(barrioPerfil);
-      await recargarReportes();
+      setFotoUri(null);
+      setUbicacion(null);
+      const totalPendientes = await recargarReportes();
+      void notificarReporteGuardado(tituloGuardado, totalPendientes);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo guardar el reporte.');
     } finally {
@@ -122,11 +148,15 @@ export default function ReportesScreen() {
   };
 
   const manejarEliminar = (id: number) => {
+    const reporteAEliminar = reportes.find((r) => r.id === id);
     confirmar(
       'Eliminar reporte',
       '¿Seguro que deseas eliminar este reporte?',
       () => {
-        void eliminarReporte(db, id, usuarioId).then(recargarReportes);
+        void eliminarReporte(db, id, usuarioId).then(async () => {
+          borrarFoto(reporteAEliminar?.foto_uri ?? null);
+          await recargarReportes();
+        });
       },
       'Eliminar'
     );
@@ -180,6 +210,17 @@ export default function ReportesScreen() {
             setBarrio(texto);
             if (error) setError(null);
           }}
+        />
+
+        <FotoYUbicacion
+          fotoUri={fotoUri}
+          onFoto={(uri) => {
+            setFotoUri(uri);
+            if (error) setError(null);
+          }}
+          ubicacion={ubicacion}
+          onUbicacion={manejarUbicacion}
+          onError={(mensaje) => setError(mensaje)}
         />
 
         {error && <Text style={styles.error}>{error}</Text>}

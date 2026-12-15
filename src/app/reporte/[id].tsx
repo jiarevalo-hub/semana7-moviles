@@ -3,6 +3,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -19,6 +20,8 @@ import {
   obtenerReportePorId,
   type Reporte,
 } from '@/db/reportes';
+import { borrarFoto } from '@/nativo/camara';
+import { formatoCoordenadas } from '@/nativo/ubicacion';
 import { confirmar } from '@/utils/confirmar';
 
 function formatearFecha(iso: string): string {
@@ -116,8 +119,12 @@ export default function DetalleReporteScreen() {
       '¿Seguro que deseas eliminar este reporte?',
       () => {
         setProcesando(true);
+        const fotoUri = reporte.foto_uri;
         void eliminarReporte(db, reporte.id, usuarioId)
-          .then(() => router.replace('/'))
+          .then(() => {
+            borrarFoto(fotoUri);
+            router.replace('/');
+          })
           .finally(() => setProcesando(false));
       },
       'Eliminar'
@@ -178,6 +185,14 @@ export default function DetalleReporteScreen() {
           {reporte.titulo}
         </Text>
 
+        {reporte.foto_uri && (
+          <Image
+            source={{ uri: reporte.foto_uri }}
+            style={styles.fotoGrande}
+            accessibilityLabel={`Foto de ${reporte.titulo}`}
+          />
+        )}
+
         <View style={styles.divisor} />
 
         <View style={styles.detalles}>
@@ -197,6 +212,15 @@ export default function DetalleReporteScreen() {
             <Text style={styles.etiqueta}>Barrio</Text>
             <Text style={styles.valor}>{reporte.barrio}</Text>
           </View>
+
+          {reporte.latitud != null && reporte.longitud != null && (
+            <View style={styles.filaDetalle}>
+              <Text style={styles.etiqueta}>Ubicación GPS</Text>
+              <Text style={styles.valor}>
+                📍 {formatoCoordenadas(reporte.latitud, reporte.longitud)}
+              </Text>
+            </View>
+          )}
 
           <View style={styles.filaDetalle}>
             <Text style={styles.etiqueta}>Registrado el</Text>
@@ -334,6 +358,12 @@ const styles = StyleSheet.create({
   },
   divisor: {
     height: 1,
+    backgroundColor: Colores.borde,
+  },
+  fotoGrande: {
+    width: '100%',
+    height: 220,
+    borderRadius: 12,
     backgroundColor: Colores.borde,
   },
   detalles: {

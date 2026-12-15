@@ -1,7 +1,8 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Colores } from '@/constants/colores';
 import { CATEGORIAS, type Reporte } from '@/db/reportes';
+import { formatoCoordenadas } from '@/nativo/ubicacion';
 
 type Props = {
   reporte: Reporte;
@@ -21,9 +22,17 @@ export function ReporteItem({ reporte, onPress, onCambiarEstado, onEliminar }: P
         onPress={() => onPress?.(reporte.id)}
         style={({ pressed }) => [styles.areaDetalle, pressed && styles.botonPresionado]}
       >
-        <View style={styles.iconoContenedor}>
-          <Text style={styles.icono}>{categoria?.icono ?? '📌'}</Text>
-        </View>
+        {reporte.foto_uri ? (
+          <Image
+            source={{ uri: reporte.foto_uri }}
+            style={styles.miniatura}
+            accessibilityLabel={`Foto de ${reporte.titulo}`}
+          />
+        ) : (
+          <View style={styles.iconoContenedor}>
+            <Text style={styles.icono}>{categoria?.icono ?? '📌'}</Text>
+          </View>
+        )}
 
         <View style={styles.contenido}>
           <Text style={[styles.titulo, reporte.resuelto && styles.tituloResuelto]}>
@@ -32,6 +41,11 @@ export function ReporteItem({ reporte, onPress, onCambiarEstado, onEliminar }: P
           <Text style={styles.meta}>
             {categoria?.etiqueta ?? reporte.categoria} · {reporte.barrio}
           </Text>
+          {reporte.latitud != null && reporte.longitud != null && (
+            <Text style={styles.coordenadas}>
+              📍 {formatoCoordenadas(reporte.latitud, reporte.longitud)}
+            </Text>
+          )}
         </View>
       </Pressable>
 
@@ -103,6 +117,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  miniatura: {
+    width: 48,
+    height: 48,
+    borderRadius: 10,
+    backgroundColor: Colores.borde,
+  },
   icono: {
     fontSize: 22,
   },
@@ -122,6 +142,10 @@ const styles = StyleSheet.create({
   meta: {
     fontSize: 13,
     color: Colores.textoSuave,
+  },
+  coordenadas: {
+    fontSize: 12,
+    color: Colores.primario,
   },
   acciones: {
     flexDirection: 'row',

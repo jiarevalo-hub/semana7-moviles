@@ -34,7 +34,21 @@
         }
       ],
       "expo-sqlite",
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "EcoReporte usa la cámara para tomar la foto del problema ambiental.",
+          "photosPermission": "EcoReporte usa tus fotos para adjuntarlas a un reporte."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "EcoReporte usa tu ubicación para marcar dónde está el problema."
+        }
+      ],
+      "expo-notifications"
     ],
     "experiments": {
       "typedRoutes": true,

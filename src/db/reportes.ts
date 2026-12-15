@@ -18,20 +18,48 @@ type FilaReporte = {
   resuelto: number;
   creado_en: string;
   usuario_id: number;
+  foto_uri: string | null;
+  latitud: number | null;
+  longitud: number | null;
 };
 
 // Así la usa la app (resuelto es boolean)
 export type Reporte = Omit<FilaReporte, 'resuelto'> & { resuelto: boolean };
 
-export type NuevoReporte = { titulo: string; categoria: Categoria; barrio: string };
+export type NuevoReporte = {
+  titulo: string;
+  categoria: Categoria;
+  barrio: string;
+  foto_uri?: string | null;
+  latitud?: number | null;
+  longitud?: number | null;
+};
 
-const aReporte = (f: FilaReporte): Reporte => ({ ...f, resuelto: f.resuelto === 1 });
+const aReporte = (f: FilaReporte): Reporte => ({
+  ...f,
+  resuelto: f.resuelto === 1,
+  foto_uri: f.foto_uri ?? null,
+  latitud: f.latitud ?? null,
+  longitud: f.longitud ?? null,
+});
 
 /** Devuelve un mensaje de error o null si los datos son válidos. */
 export function validarReporte(datos: NuevoReporte): string | null {
   if (datos.titulo.trim().length < 5) return 'El título debe tener al menos 5 caracteres.';
   if (!CATEGORIAS.some((c) => c.valor === datos.categoria)) return 'Elige una categoría.';
   if (datos.barrio.trim().length === 0) return 'Indica el barrio (o guárdalo en tu perfil).';
+  if (datos.foto_uri != null && datos.foto_uri.trim().length === 0) {
+    return 'La ruta de la foto no es válida.';
+  }
+  const tieneLat = datos.latitud != null;
+  const tieneLon = datos.longitud != null;
+  if (tieneLat !== tieneLon) return 'La ubicación debe incluir latitud y longitud.';
+  if (tieneLat && (!Number.isFinite(datos.latitud) || datos.latitud! < -90 || datos.latitud! > 90)) {
+    return 'La latitud no es válida.';
+  }
+  if (tieneLon && (!Number.isFinite(datos.longitud) || datos.longitud! < -180 || datos.longitud! > 180)) {
+    return 'La longitud no es válida.';
+  }
   return null;
 }
 
@@ -70,12 +98,15 @@ export async function crearReporte(
   const error = validarReporte(datos);
   if (error) throw new Error(error);
   const resultado = await db.runAsync(
-    'INSERT INTO reportes (titulo, categoria, barrio, creado_en, usuario_id) VALUES (?, ?, ?, ?, ?)',
+    'INSERT INTO reportes (titulo, categoria, barrio, creado_en, usuario_id, foto_uri, latitud, longitud) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     datos.titulo.trim(),
     datos.categoria,
     datos.barrio.trim(),
     new Date().toISOString(),
-    usuarioId
+    usuarioId,
+    datos.foto_uri?.trim() || null,
+    datos.latitud ?? null,
+    datos.longitud ?? null
   );
   return resultado.lastInsertRowId;
 }
