@@ -56,7 +56,7 @@ export default function DetalleReporteScreen() {
 
     setCargando(true);
     try {
-      const encontrado = await obtenerReportePorId(db, idNumerico, usuarioId);
+      const encontrado = await obtenerReportePorId(db, usuarioId, idNumerico);
       setReporte(encontrado);
     } finally {
       setCargando(false);
@@ -78,7 +78,7 @@ export default function DetalleReporteScreen() {
 
         setCargando(true);
         try {
-          const encontrado = await obtenerReportePorId(db, idNumerico, usuarioId);
+          const encontrado = await obtenerReportePorId(db, usuarioId, idNumerico);
           if (activo) setReporte(encontrado);
         } finally {
           if (activo) setCargando(false);
@@ -104,7 +104,7 @@ export default function DetalleReporteScreen() {
     if (!reporte || usuarioId === null || procesando) return;
     setProcesando(true);
     try {
-      await cambiarEstado(db, reporte.id, !reporte.resuelto, usuarioId);
+      await cambiarEstado(db, usuarioId, reporte.id, !reporte.resuelto);
       await cargarReporte();
     } finally {
       setProcesando(false);
@@ -120,7 +120,7 @@ export default function DetalleReporteScreen() {
       () => {
         setProcesando(true);
         const fotoUri = reporte.foto_uri;
-        void eliminarReporte(db, reporte.id, usuarioId)
+        void eliminarReporte(db, usuarioId, reporte.id)
           .then(() => {
             borrarFoto(fotoUri);
             router.replace('/');

@@ -1,18 +1,9 @@
-import { router, useFocusEffect } from 'expo-router';
+import { useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useRef, useState } from 'react';
-import {
-  FlatList,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { useCallback, useState } from 'react';
+import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { FotoYUbicacion } from '@/components/FotosYUbicacion';
+import { FotoYUbicacion } from '@/components/FotoYUbicacion';
 import { ReporteItem } from '@/components/ReporteItem';
 import { Colores } from '@/constants/colores';
 import { useSesion } from '@/context/SesionContext';
@@ -23,298 +14,196 @@ import {
   crearReporte,
   eliminarReporte,
   listarReportes,
+  marcarPublicado,
   validarReporte,
   type Categoria,
   type Reporte,
 } from '@/db/reportes';
 import { borrarFoto, guardarFotoPermanente } from '@/nativo/camara';
-import { notificarReporteGuardado } from '@/nativo/notoficaciones';
+import { notificarReporteGuardado } from '@/nativo/notificaciones';
 import type { Ubicacion } from '@/nativo/ubicacion';
+import { mensajeDeError, publicarReporte } from '@/servicios/reportesNube';
 import { obtenerPerfil } from '@/storage/perfil';
 import { confirmar } from '@/utils/confirmar';
 
 export default function ReportesScreen() {
-  const db = useSQLiteContext();
+  const db = useSQLiteContext(); // conexión abierta por <SQLiteProvider>
   const { usuario } = useSesion();
-  const usuarioId = usuario?.id ?? null;
+  const usuarioId = usuario!.id; // esta pantalla es protegida: siempre hay usuario
 
   const [reportes, setReportes] = useState<Reporte[]>([]);
-  const [pendientes, setPendientes] = useState(0);
-
   const [titulo, setTitulo] = useState('');
   const [categoria, setCategoria] = useState<Categoria | null>(null);
   const [barrio, setBarrio] = useState('');
-  const [barrioPerfil, setBarrioPerfil] = useState('');
-  const [fotoUri, setFotoUri] = useState<string | null>(null);
-  const [ubicacion, setUbicacion] = useState<Ubicacion | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [enviando, setEnviando] = useState(false);
-  const ultimoBarrioPerfilRef = useRef('');
+  const [mensajeError, setMensajeError] = useState<string | null>(null);
+  const [fotoUri, setFotoUri] = useState<string | null>(null); // semana 9
+  const [ubicacion, setUbicacion] = useState<Ubicacion | null>(null); // semana 9
+  const [publicandoId, setPublicandoId] = useState<number | null>(null); // semana 10
+  const [aviso, setAviso] = useState<{ texto: string; ok: boolean } | null>(null); // semana 10
 
-  const recargarReportes = useCallback(async () => {
-    if (usuarioId === null) return 0;
-    const [lista, totalPendientes] = await Promise.all([
-      listarReportes(db, usuarioId),
-      contarPendientes(db, usuarioId),
-    ]);
-    setReportes(lista);
-    setPendientes(totalPendientes);
-    return totalPendientes;
+  const cargar = useCallback(async () => {
+    setReportes(await listarReportes(db, usuarioId));
   }, [db, usuarioId]);
 
+  // Cada vez que la pestaña recibe el foco: recargar lista y barrio del perfil
   useFocusEffect(
     useCallback(() => {
-      if (usuarioId === null) return;
-      let activo = true;
-
-      async function cargarAlEnfocar(idActual: number) {
-        const [lista, totalPendientes, perfil] = await Promise.all([
-          listarReportes(db, idActual),
-          contarPendientes(db, idActual),
-          obtenerPerfil(idActual),
-        ]);
-        if (!activo) return;
-        setReportes(lista);
-        setPendientes(totalPendientes);
-        setBarrioPerfil(perfil.barrio);
-        setBarrio((actual) => {
-          const anteriorPerfil = ultimoBarrioPerfilRef.current;
-          if (actual.trim() === '' || actual === anteriorPerfil) {
-            return perfil.barrio;
-          }
-          return actual;
-        });
-        ultimoBarrioPerfilRef.current = perfil.barrio;
-      }
-
-      cargarAlEnfocar(usuarioId);
-      return () => {
-        activo = false;
-      };
-    }, [db, usuarioId])
+      cargar();
+      obtenerPerfil(usuarioId).then((p) => {
+        if (p.barrio) setBarrio((actual) => actual || p.barrio);
+      });
+    }, [cargar, usuarioId])
   );
 
-  if (!usuario || usuarioId === null) return null;
-
-  const manejarUbicacion = (u: Ubicacion | null) => {
-    setUbicacion(u);
-    if (error) setError(null);
-    if (u?.barrio && barrio.trim() === '') {
-      setBarrio(u.barrio);
-    }
-  };
-
-  const manejarCrear = async () => {
-    const datosBase = {
+  async function guardar() {
+    const datos = {
       titulo,
-      categoria: (categoria ?? '') as Categoria,
+      categoria: categoria as Categoria,
       barrio,
-      foto_uri: fotoUri,
       latitud: ubicacion?.latitud ?? null,
       longitud: ubicacion?.longitud ?? null,
     };
-    const errorValidacion = validarReporte(datosBase);
-    if (errorValidacion) {
-      setError(errorValidacion);
+    const error = validarReporte(datos);
+    if (error) {
+      setMensajeError(error);
       return;
     }
+    // 1. Copiar la foto a una carpeta permanente  2. Guardar en SQLite  3. Notificar
+    const fotoGuardada = fotoUri ? guardarFotoPermanente(fotoUri) : null;
+    await crearReporte(db, usuarioId, { ...datos, fotoUri: fotoGuardada });
+    const tituloGuardado = titulo.trim();
+    setTitulo('');
+    setCategoria(null);
+    setFotoUri(null);
+    setUbicacion(null);
+    setMensajeError(null);
+    await cargar();
+    await notificarReporteGuardado(tituloGuardado, await contarPendientes(db, usuarioId));
+  }
 
-    setEnviando(true);
-    setError(null);
+  async function alternar(r: Reporte) {
+    await cambiarEstado(db, usuarioId, r.id, !r.resuelto);
+    await cargar();
+  }
+
+  // Semana 10: subir el reporte a Supabase. Si falla, el reporte sigue en SQLite.
+  async function publicar(r: Reporte) {
+    setPublicandoId(r.id);
+    setAviso(null);
     try {
-      const fotoPermanente = fotoUri ? guardarFotoPermanente(fotoUri) : null;
-      await crearReporte(db, usuarioId, {
-        ...datosBase,
-        foto_uri: fotoPermanente,
-      });
-      const tituloGuardado = titulo.trim();
-      setTitulo('');
-      setCategoria(null);
-      setBarrio(barrioPerfil);
-      setFotoUri(null);
-      setUbicacion(null);
-      const totalPendientes = await recargarReportes();
-      void notificarReporteGuardado(tituloGuardado, totalPendientes);
+      const remotoId = await publicarReporte(r);
+      await marcarPublicado(db, usuarioId, r.id, remotoId);
+      setAviso({ texto: `☁️ "${r.titulo}" ya está en el mapa de la comunidad.`, ok: true });
+      await cargar();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'No se pudo guardar el reporte.');
+      setAviso({ texto: mensajeDeError(e), ok: false });
     } finally {
-      setEnviando(false);
+      setPublicandoId(null);
     }
-  };
+  }
 
-  const manejarCambiarEstado = async (id: number, resuelto: boolean) => {
-    await cambiarEstado(db, id, resuelto, usuarioId);
-    await recargarReportes();
-  };
-
-  const manejarEliminar = (id: number) => {
-    const reporteAEliminar = reportes.find((r) => r.id === id);
+  function confirmarEliminar(r: Reporte) {
     confirmar(
       'Eliminar reporte',
-      '¿Seguro que deseas eliminar este reporte?',
-      () => {
-        void eliminarReporte(db, id, usuarioId).then(async () => {
-          borrarFoto(reporteAEliminar?.foto_uri ?? null);
-          await recargarReportes();
-        });
+      `¿Eliminar "${r.titulo}"?`,
+      async () => {
+        await eliminarReporte(db, usuarioId, r.id);
+        borrarFoto(r.foto_uri); // también borramos el archivo de la foto
+        await cargar();
       },
       'Eliminar'
     );
-  };
+  }
 
-  const encabezadoFormulario = (
-    <View style={styles.encabezado}>
-      <Text style={styles.saludo}>¡Hola, {usuario.nombre}!</Text>
-
-      <View style={styles.formulario}>
-        <Text style={styles.seccionTitulo}>Nuevo reporte</Text>
-
-        <TextInput
-          style={styles.input}
-          placeholder="Describe el problema (mín. 5 caracteres)"
-          placeholderTextColor={Colores.textoSuave}
-          value={titulo}
-          onChangeText={(texto) => {
-            setTitulo(texto);
-            if (error) setError(null);
-          }}
-        />
-
-        <View style={styles.chips}>
-          {CATEGORIAS.map((cat) => {
-            const seleccionado = cat.valor === categoria;
-            return (
-              <Pressable
-                key={cat.valor}
-                onPress={() => {
-                  setCategoria((actual) => (actual === cat.valor ? null : cat.valor));
-                  if (error) setError(null);
-                }}
-                style={[styles.chip, seleccionado && styles.chipActivo]}
-              >
-                <Text style={styles.chipIcono}>{cat.icono}</Text>
-                <Text style={[styles.chipTexto, seleccionado && styles.chipTextoActivo]}>
-                  {cat.etiqueta}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        <TextInput
-          style={styles.input}
-          placeholder="Barrio (o guárdalo en Mi perfil)"
-          placeholderTextColor={Colores.textoSuave}
-          value={barrio}
-          onChangeText={(texto) => {
-            setBarrio(texto);
-            if (error) setError(null);
-          }}
-        />
-
-        <FotoYUbicacion
-          fotoUri={fotoUri}
-          onFoto={(uri) => {
-            setFotoUri(uri);
-            if (error) setError(null);
-          }}
-          ubicacion={ubicacion}
-          onUbicacion={manejarUbicacion}
-          onError={(mensaje) => setError(mensaje)}
-        />
-
-        {error && <Text style={styles.error}>{error}</Text>}
-
-        <Pressable
-          onPress={manejarCrear}
-          disabled={enviando}
-          style={({ pressed }) => [
-            styles.botonCrear,
-            (pressed || enviando) && styles.botonDeshabilitado,
-          ]}
-        >
-          <Text style={styles.botonCrearTexto}>
-            {enviando ? 'Guardando...' : 'Agregar reporte'}
-          </Text>
-        </Pressable>
-      </View>
-
-      <View style={styles.resumen}>
-        <Text style={styles.resumenTitulo}>
-          {reportes.length} {reportes.length === 1 ? 'reporte' : 'reportes'} · {pendientes}{' '}
-          {pendientes === 1 ? 'pendiente' : 'pendientes'}
-        </Text>
-      </View>
-    </View>
-  );
+  const pendientes = reportes.filter((r) => !r.resuelto).length;
 
   return (
-    <KeyboardAvoidingView
+    <FlatList
       style={styles.contenedor}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <FlatList
-        data={reportes}
-        keyExtractor={(item) => String(item.id)}
-        renderItem={({ item }) => (
-          <ReporteItem
-            reporte={item}
-            onPress={(id) =>
-              router.push({ pathname: '/reporte/[id]', params: { id: String(id) } })
-            }
-            onCambiarEstado={manejarCambiarEstado}
-            onEliminar={manejarEliminar}
-          />
-        )}
-        ListHeaderComponent={encabezadoFormulario}
-        ListEmptyComponent={
-          <View style={styles.vacio}>
-            <Text style={styles.vacioTexto}>
-              Aún no tienes reportes registrados. Crea el primero arriba.
-            </Text>
+      data={reportes}
+      keyExtractor={(item) => item.id.toString()}
+      renderItem={({ item }) => (
+        <ReporteItem
+          reporte={item}
+          onCambiarEstado={alternar}
+          onEliminar={confirmarEliminar}
+          onPublicar={publicar}
+          publicando={publicandoId === item.id}
+        />
+      )}
+      ListEmptyComponent={<Text style={styles.vacio}>Aún no hay reportes. ¡Crea el primero! 🌱</Text>}
+      ListHeaderComponent={
+        <>
+          <View style={styles.formulario}>
+            <TextInput
+              style={styles.input}
+              placeholder="¿Qué problema viste? (mín. 5 caracteres)"
+              value={titulo}
+              onChangeText={(t) => {
+                setTitulo(t);
+                setMensajeError(null);
+              }}
+            />
+
+            <View style={styles.chips}>
+              {CATEGORIAS.map((c) => (
+                <Pressable
+                  key={c.valor}
+                  onPress={() => setCategoria(c.valor)}
+                  style={[styles.chip, categoria === c.valor && styles.chipActivo]}
+                >
+                  <Text style={[styles.textoChip, categoria === c.valor && styles.textoChipActivo]}>
+                    {c.icono} {c.etiqueta}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+
+            <TextInput style={styles.input} placeholder="Barrio" value={barrio} onChangeText={setBarrio} />
+
+            <FotoYUbicacion
+              fotoUri={fotoUri}
+              onFoto={setFotoUri}
+              ubicacion={ubicacion}
+              onUbicacion={(u) => {
+                setUbicacion(u);
+                if (u?.barrio && !barrio) setBarrio(u.barrio); // el GPS sugiere el barrio
+              }}
+              onError={setMensajeError}
+            />
+
+            {mensajeError && <Text style={styles.error}>{mensajeError}</Text>}
+
+            <Pressable style={styles.botonGuardar} onPress={guardar}>
+              <Text style={styles.textoGuardar}>Guardar reporte</Text>
+            </Pressable>
           </View>
-        }
-        contentContainerStyle={styles.listaContenido}
-        ItemSeparatorComponent={() => <View style={styles.separador} />}
-        keyboardShouldPersistTaps="handled"
-      />
-    </KeyboardAvoidingView>
+
+          <Text style={styles.resumen}>
+            {reportes.length} reportes · {pendientes} pendientes
+          </Text>
+
+          {aviso && (
+            <Text style={[styles.aviso, { color: aviso.ok ? Colores.exito : Colores.error }]}>{aviso.texto}</Text>
+          )}
+        </>
+      }
+      contentContainerStyle={{ padding: 16, paddingBottom: 32 }}
+    />
   );
 }
 
 const styles = StyleSheet.create({
-  contenedor: {
-    flex: 1,
-    backgroundColor: Colores.fondo,
-  },
-  listaContenido: {
-    padding: 16,
-    paddingBottom: 32,
-  },
-  encabezado: {
-    gap: 12,
-    marginBottom: 12,
-  },
-  saludo: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: Colores.primario,
-  },
+  contenedor: { flex: 1, backgroundColor: Colores.fondo },
   formulario: {
     backgroundColor: Colores.tarjeta,
     borderRadius: 14,
+    padding: 14,
+    gap: 10,
     borderWidth: 1,
     borderColor: Colores.borde,
-    padding: 14,
-    gap: 12,
-  },
-  seccionTitulo: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: Colores.texto,
   },
   input: {
-    backgroundColor: Colores.fondo,
     borderWidth: 1,
     borderColor: Colores.borde,
     borderRadius: 10,
@@ -323,81 +212,26 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: Colores.texto,
   },
-  chips: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingVertical: 6,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: Colores.borde,
-    backgroundColor: Colores.fondo,
+    borderColor: Colores.primario,
   },
-  chipActivo: {
-    backgroundColor: Colores.primario,
-    borderColor: Colores.acento,
-  },
-  chipIcono: {
-    fontSize: 15,
-  },
-  chipTexto: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: Colores.texto,
-  },
-  chipTextoActivo: {
-    color: '#FFFFFF',
-  },
-  error: {
-    fontSize: 13,
-    color: Colores.error,
-    fontWeight: '500',
-  },
-  botonCrear: {
-    backgroundColor: Colores.primario,
+  chipActivo: { backgroundColor: Colores.primario },
+  textoChip: { color: Colores.primario, fontSize: 13 },
+  textoChipActivo: { color: '#FFFFFF' },
+  error: { color: Colores.error, fontSize: 13 },
+  botonGuardar: {
+    backgroundColor: Colores.acento,
     borderRadius: 10,
     paddingVertical: 12,
     alignItems: 'center',
   },
-  botonCrearTexto: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  botonDeshabilitado: {
-    opacity: 0.65,
-  },
-  resumen: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 2,
-  },
-  resumenTitulo: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: Colores.texto,
-  },
-  separador: {
-    height: 10,
-  },
-  vacio: {
-    backgroundColor: Colores.tarjeta,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colores.borde,
-    padding: 20,
-    alignItems: 'center',
-  },
-  vacioTexto: {
-    fontSize: 14,
-    color: Colores.textoSuave,
-    textAlign: 'center',
-  },
+  textoGuardar: { color: Colores.primario, fontWeight: '700', fontSize: 15 },
+  resumen: { marginVertical: 12, color: Colores.textoSuave, fontWeight: '600' },
+  aviso: { marginBottom: 10, fontSize: 13, fontWeight: '600' },
+  vacio: { textAlign: 'center', color: Colores.textoSuave, marginTop: 24 },
 });

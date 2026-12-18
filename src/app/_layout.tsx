@@ -6,7 +6,7 @@ import { ActivityIndicator, View } from 'react-native';
 import { Colores } from '@/constants/colores';
 import { SesionProvider, useSesion } from '@/context/SesionContext';
 import { migrarBaseDeDatos } from '@/db/database';
-import { configurarNotificaciones } from '@/nativo/notoficaciones';
+import { configurarNotificaciones } from '@/nativo/notificaciones';
 
 function NavegacionRaiz() {
   const { usuario, cargando } = useSesion();
